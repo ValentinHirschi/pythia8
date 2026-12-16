@@ -168,6 +168,17 @@ public:
     return 0.;
   }
 
+  // Effective QCD parameters after init(), including any cutoff raise.
+  // Copy the coupling so evaluating it cannot change the shower cache.
+  struct QCDProfile {
+    double pT0, pTmin, mc, mb, minAlphaSScale2;
+    AlphaStrong coupling;
+  };
+  QCDProfile qcdProfile() const {
+    return {pT0, pTmin, mc, mb,
+      renormMultFac * pow2(LAMBDA3MARGIN) * Lambda3flav2, alphaS};
+  }
+
   int pdfMode;
 
 private:

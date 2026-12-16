@@ -200,6 +200,17 @@ public:
   double pTnext( vector<TimeDipoleEnd> dipEnds, Event event, double pTbegAll,
     double pTendAll, double m2dip, int id, int type, double s = -1.,
     double x = -1.);
+
+  // Effective QCD parameters after init(), including any cutoff raise.
+  // Query before evolution, when pTcolCut is the hard-system cutoff.
+  struct QCDProfile {
+    double pTmin, mc, mb;
+    AlphaStrong coupling;
+  };
+  QCDProfile qcdProfile() const {
+    return {pTcolCut, mc, mb, alphaS};
+  }
+
   int pdfMode;
   bool useSystems;
 

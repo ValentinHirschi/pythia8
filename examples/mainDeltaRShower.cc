@@ -213,6 +213,30 @@ int main(int argc, char* argv[]) {
   std::printf("\nInput validation:\n");
   DeltaRShower dy(E, E, 0);
   const std::vector<DeltaRLeg> good = borns[0].legs;
+  check(dy.forcedPtMax(2, -2) == 0. && dy.forcedPtMax(21, 21) == 0.,
+    "no forced light-quark or gluon evolution");
+  // At very weak fixed coupling a heavy beam still evolves backwards
+  // near its PDF threshold. Do not interpret that step as O(alpha_s).
+  DeltaRShower weak(E, E, 0, {"SpaceShower:alphaSorder = 0",
+    "TimeShower:alphaSorder = 0", "SpaceShower:alphaSvalue force = 0.00001",
+    "TimeShower:alphaSvalue force = 0.00001"});
+  for (int id : {4, 5}) {
+    auto heavy = good;
+    heavy[0].id = id;
+    heavy[1].id = -id;
+    double bound = weak.forcedPtMax(id, -id);
+    check(bound > 0. && bound == weak.forcedPtMax(-id, 21)
+      && bound == weak.forcedPtMax(21, id), "both incoming sides");
+    int raw = 0, above = 0;
+    for (int i = 1; i <= 200; ++i) {
+      auto mark = weak.first(heavy, 90., 4079 * i);
+      raw += (mark.pt > 0.);
+      above += (mark.pt > bound);
+    }
+    std::printf("Heavy beam %d: raw %d/200, above %.6g GeV %d/200\n",
+      id, raw, bound, above);
+    check(raw > 180 && above < 5, "heavy threshold at weak coupling");
+  }
   auto expectThrow = [&](const std::string& what,
     std::function<void()> f) {
     try { f(); check(false, "no exception for " + what); }

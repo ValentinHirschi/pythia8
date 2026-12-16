@@ -158,6 +158,16 @@ public:
   double pTnext( vector<SpaceDipoleEnd> dipEnds, Event event, double pTbegAll,
     double pTendAll, double m2dip, int id, int type, double s = -1.,
     double x = -1.);
+
+  // Upper bound on a forced backwards QCD splitting of this incoming
+  // parton. Use the same mass floors and threshold ratios as init() and
+  // pT2nextQCD(). The actual upper scale can be lower at a small start.
+  static double forcedBranchingPTmax(int id, double mass) {
+    if (abs(id) == 4) return sqrt(CTHRESHOLD) * max(MCMIN, mass);
+    if (abs(id) == 5) return sqrt(BTHRESHOLD) * max(MBMIN, mass);
+    return 0.;
+  }
+
   int pdfMode;
 
 private:

@@ -20,6 +20,7 @@
 //                         const std::vector<std::string>& extra = {});
 //   DeltaRTrial DeltaRShower::first(const std::vector<DeltaRLeg>& legs,
 //                                   double scalup, int seed);
+//   double DeltaRShower::forcedPtMax(int idA, int idB) const;
 //
 // legs : legs[0] incoming parton along +z (beam A), legs[1] incoming parton
 //        along -z (beam B), both massless; legs[2...] the final-state Born
@@ -35,6 +36,9 @@
 //        for the interleaved ordering, i.e. Info::pTnow() at acceptance),
 //        kind = 1 for ISR, 2 for FSR. If the hard system evolves down to the
 //        shower cutoffs without any accepted branching: pt = 0, kind = 0.
+// forcedPtMax : upper bound in GeV on a forced QCD branching for these
+//        incoming PDG codes. Zero if no such step is possible. A raw first
+//        branching below the bound need not carry an explicit alpha_s.
 //
 // Errors: malformed input, an unsupported configuration, a failing Pythia
 // initialisation or an unexpected Pythia failure throw DeltaRShowerError
@@ -80,6 +84,7 @@
 #define Pythia8_DeltaRShower_H
 
 #include "Pythia8/Pythia.h"
+#include "Pythia8/SimpleSpaceShower.h"
 #include <cmath>
 #include <memory>
 #include <set>
@@ -280,6 +285,19 @@ public:
       "PDF:pSet = 13",
       "Random:setSeed = on"
     };
+  }
+
+  // Keep first() faithful to the shower, including its threshold branch.
+  // The bound lets a caller require an ordinary perturbative emission
+  // without vetoing a branch or conditioning the trial on a successful retry.
+  double forcedPtMax(int idA, int idB) const {
+    if (pythia->mode("PartonShowers:model") != 1)
+      throw DeltaRShowerError("forcedPtMax requires the Simple shower");
+    auto bound = [&](int id) {
+      return SimpleSpaceShower::forcedBranchingPTmax(id,
+        pythia->particleData.m0(id));
+    };
+    return std::max(bound(idA), bound(idB));
   }
 
   // One forward trial.

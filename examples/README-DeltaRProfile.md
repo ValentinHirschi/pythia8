@@ -93,3 +93,29 @@ The caller chooses the history and recoil system. The scale calculation
 alone cannot decide full kinematic support, shower dead zones, rapidity
 ordering, or which emission uses global recoil. It supplies neither the
 branching probability nor a Sudakov factor.
+
+## Fetch the PDF from the initialized shower
+
+`Pythia8Plugins/DeltaREvolution.h` provides two inputs to a calculation
+of the first perturbative emission. It does not generate an event.
+
+```cpp
+Pythia8::DeltaREvolution evolution(pythia);  // after init(), before next()
+double coupling = evolution.profile.isrAlphaS(t);
+double xf = evolution.xf(1, 21, x, t);       // gluon, beam A, scale in GeV
+```
+
+The profile is a snapshot. The two copies of `BeamParticle` share the
+installed PDF handles. This honours an application that supplied its own
+PDFs with `setPDFPtr`, even when the settings report a different set.
+Use one instance per initialized pp shower. Keep the shower alive and
+avoid concurrent access to its PDF caches. Rebuild the instance after
+a new initialization.
+
+`xf` accepts beam 1 or 2, a signed five-flavour quark PDG code or 21,
+the momentum fraction and a positive scale in GeV. It returns x times
+the ordinary beam density at that scale. It does not include multiple
+interaction rescaling, remnant depletion, forced heavy-flavour branchings,
+or an initial-state splitting function. The caller chooses the two scales
+for an evolution ratio and handles zero support. The method uses neither
+shower trials nor random numbers.

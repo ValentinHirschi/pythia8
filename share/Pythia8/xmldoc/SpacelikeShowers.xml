@@ -236,6 +236,45 @@ The default <ei>pT^2</ei> factorization scale is multiplied by
 this prefactor. 
 </parm> 
  
+<parm name="SpaceShower:lightPDFScaleMin" default="0." min="0.">
+Lower scale in GeV for the gluon and u, d, s quark and antiquark densities
+in hadronic QCD initial-state evolution. Zero leaves the scale unchanged.
+This floor applies to the backward trial and acceptance ratios, the gluon
+in a forced heavy-flavour branching and the associated flavour change on
+the beam. It leaves heavy-quark densities, the coupling scale, branching
+kinematics, fixed factorization scales, PDF-independent Sudakov generation
+and multiparton interaction rates unchanged. It does not set a lower
+bound on the transverse momentum or ensure positive densities.
+</parm>
+
+<parm name="SpaceShower:QCDtrialFactor" default="1." min="1." max="64.">
+Additional factor on ordinary hadronic QCD backward-evolution trial rates
+with beam PDFs. The inverse factor multiplies the acceptance weight.
+For a valid envelope the accepted differential rate is unchanged.
+This option can reduce acceptance weights above unity at the cost of extra
+trials. It does not guarantee a bound. The forced heavy-flavour algorithm
+and PDF-independent Sudakov generation are unaffected. For a factor
+above one, excess weights at or below the usual warning scale are
+reported separately.
+</parm>
+
+<parm name="SpaceShower:thresholdTrialFactor" default="1." min="1." max="64.">
+Rejection envelope for forced gluon splittings to charm or bottom near
+threshold in ordinary hadronic QCD initial-state evolution with beam
+PDFs. The default keeps the original acceptance and limit of 100 tries.
+Above one, divide the acceptance weight by this constant and allow
+10000 times the factor (rounded up) tries. The conditional distribution
+of accepted trials is unchanged for a valid bound. Excess weights still
+saturate and are reported at all scales. Reaching the limit is an error
+and leaves this dipole without a candidate. A larger envelope alone
+does not restore missing PDF support or guarantee success. This setting
+is independent of QCDtrialFactor. A threshold search is skipped if an
+earlier candidate already wins over its entire range. Partially overlapping
+ranges keep the original trial domain. This requires one resolved parton per
+beam in the first system, normal recoil, no active shower uncertainty
+variations and no enhanced emissions or trials.
+</parm>
+
 <p/> 
 There are two complementary ways of regularizing the small-<ei>pT</ei> 
 divergence, a sharp cutoff and a smooth dampening. These can be 

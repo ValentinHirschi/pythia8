@@ -35,6 +35,10 @@ with `./configure && make` and use the matching headers and library.
   the phase-space Jacobian. Read the status and caveat flags, especially
   the emitted mass. No colour, PDF, acceptance or Sudakov factor is included.
   The MG7 forward-trial calculation does not depend on this check.
+* `SpaceShower:lightPDFScaleMin`, `SpaceShower:QCDtrialFactor` and
+  `SpaceShower:thresholdTrialFactor` serve beam PDFs that start above
+  the shower cutoff. The defaults leave the evolution unchanged. See
+  the Spacelike Showers page of the manual.
 
 From the root of the built tree, run the checks with a C++17 compiler.
 

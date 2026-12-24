@@ -334,7 +334,7 @@ public:
     return {0., 0};
   }
 
-  // Event record after the last trial (validation and debugging only).
+  // Event record after the last trial (for checks).
   const Event& event() const { return lastEvent; }
   Pythia& pythiaObject() { return *pythia; }
 

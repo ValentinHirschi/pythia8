@@ -10,6 +10,11 @@
 
 namespace Pythia8 {
 
+// The floor applies to gluons and light quarks and antiquarks only.
+static bool isLightQCD(int id) {
+  return id == 21 || (abs(id) >= 1 && abs(id) <= 3);
+}
+
 //==========================================================================
 
 // The SimpleSpaceShower class.
@@ -936,6 +941,17 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
 
   // Some properties and kinematical starting values.
   BeamParticle& beam  = (sideA) ? *beamAPtr : *beamBPtr;
+  // The light-parton PDF floor is independent of the shower cutoff
+  // and of the coupling scale. For a changed scale recompute the beam
+  // preparation too (valence fractions can depend on this scale).
+  const bool hadronPDF = pdfMode == 0 && beam.isHadron();
+  const double lightMin2 = hadronPDF && !useFixedFacScale
+    ? pow2(parm("SpaceShower:lightPDFScaleMin")) : 0.;
+  auto xfTrial = [&](int id, double x, double q2, xfModPrepData& prep) {
+    if (q2 < lightMin2 && isLightQCD(id))
+      return beam.xfISR(iSysNow, id, x, lightMin2);
+    return beam.xfISR(iSysNow, id, x, q2, prep);
+  };
   bool   isGluon      = (idDaughter == 21);
   bool   isValence    = beam[iSysNow].isValence();
   int    MEtype       = dipEndNow->MEtype;
@@ -1018,6 +1034,11 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
   doUncertaintiesNow    = doUncertainties;
   if (!uVarMPIshowers && iSysNow != 0) doUncertaintiesNow = false;
   double overFac        = doUncertaintiesNow ? overFactor : 1.0;
+  // Multiply the ordinary QCD proposal, compensating in the veto below.
+  // The forced heavy-flavour step uses a separate sampling law.
+  const double trialFactor = hadronPDF
+    ? max(1., parm("SpaceShower:QCDtrialFactor")) : 1.;
+  if (hadronPDF) overFac *= trialFactor;
 
   // For dipole recoil: other-end colour factor correction in q-g dipole.
   double coefColRec = (iColPartner != 0 && idColPartner == 21) ? 9./8. : 1.;
@@ -1031,6 +1052,18 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
   double xMotherRescCorr = 0.0;
   if (hasXMotherRescCorr)
     xMotherRescCorr = (sideA) ? m2Rec / (x2Now * sCM) : m2Rec / (x1Now * sCM);
+
+  // Only above the standalone cutoff does pT2endDip identify the
+  // actual competing scale. Skip a wholly losing threshold search,
+  // but never restrict its sampling range when there is overlap.
+  const bool skipForced = isMassive && pT2endDip > pT2min
+    && pT2endDip >= m2Threshold && pdfMode == 0 && iSysNow == 0
+    && dipEndNow->colType != 0 && dipEndNow->normalRecoil
+    && !doUncertaintiesNow && !canEnhanceET
+    && (abs(idDaughter) == 4 || abs(idDaughter) == 5)
+    && beamAPtr->isHadron() && beamBPtr->isHadron()
+    && beamAPtr->size() == 1 && beamBPtr->size() == 1
+    && parm("SpaceShower:thresholdTrialFactor") > 1.;
 
   // Begin evolution loop towards smaller pT values.
   int    loopTinyPDFdau = 0;
@@ -1103,7 +1136,7 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
       pdfScale2 = (useFixedFacScale) ? fixedFacScale2 : factorMultFac * pT2;
       xfModPrepData xfData = beam.xfModPrep(iSysNow, pdfScale2);
       xPDFdaughter = (pdfMode == 0)
-        ? beam.xfISR(iSysNow, idDaughter, xDaughter, pdfScale2, xfData)
+        ? xfTrial(idDaughter, xDaughter, pdfScale2, xfData)
         : 1.;
       if (pdfMode == 0 && xPDFdaughter < TINYPDF) {
         xPDFdaughter  = TINYPDF;
@@ -1142,7 +1175,7 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
         for (int i = -nQuarkIn; i <= nQuarkIn; ++i) {
           if (i == 0) continue;
           xPDFmother[i+10] = (pdfMode == 0)
-            ? beam.xfISR(iSysNow, i, xDaughter, pdfScale2, xfData) : 1.;
+            ? xfTrial(i, xDaughter, pdfScale2, xfData) : 1.;
           xPDFmotherSum += xPDFmother[i+10];
         }
 
@@ -1203,7 +1236,7 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
               xPDFmother[10] = 0.;
             } else {
               xPDFmother[i+10] = (pdfMode == 0)
-                ? beam.xfISR(iSysNow, i, xDaughter, pdfScale2, xfData)
+                ? xfTrial(i, xDaughter, pdfScale2, xfData)
                 : 1.;
               xPDFmotherSum += xPDFmother[i+10];
             }
@@ -1214,7 +1247,7 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
 
         // Parton density of a potential gluon mother to a q.
         xPDFgMother = (pdfMode == 0)
-          ? beam.xfISR(iSysNow, 21, xDaughter, pdfScale2, xfData) : 1.;
+          ? xfTrial(21, xDaughter, pdfScale2, xfData) : 1.;
         if (nQuarkIn == 0) xPDFgMother = 0.;
 
         // Total QCD evolution coefficient for a quark.
@@ -1259,8 +1292,9 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
 
     // If fallen into b threshold region, force g -> b + bbar.
     if (idMassive == 5 && pT2 < m2Threshold) {
-      if (!isValence) pT2nearThreshold( beam, m2Massive, m2Threshold, xMaxAbs,
-        zMinAbs, zMaxMassive, iColPartner );
+      if (!isValence && !skipForced)
+        pT2nearThreshold( beam, m2Massive, m2Threshold, xMaxAbs,
+          zMinAbs, zMaxMassive, iColPartner );
       return;
 
     // If crossed b threshold, continue evolution from this threshold.
@@ -1271,8 +1305,9 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
 
     // If fallen into c threshold region, force g -> c + cbar.
     } else if (idMassive == 4 && pT2 < m2Threshold) {
-      if (!isValence) pT2nearThreshold( beam, m2Massive, m2Threshold, xMaxAbs,
-        zMinAbs, zMaxMassive, iColPartner );
+      if (!isValence && !skipForced)
+        pT2nearThreshold( beam, m2Massive, m2Threshold, xMaxAbs,
+          zMinAbs, zMaxMassive, iColPartner );
       return;
 
     // If crossed c threshold, continue evolution from this threshold.
@@ -1433,7 +1468,7 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
     // Note that this will give the correct integrals up to power corrections.
     if (pdfMode == 1) wt *= z;
 
-    // Cancel out uncertainty-band extra headroom factors.
+    // Cancel the trial and uncertainty factors in the acceptance ratio.
     wt /= overFac;
 
     // Derive Q2 and x of mother from pT2 and z.
@@ -1516,9 +1551,9 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
     pdfScale2 = (useFixedFacScale) ? fixedFacScale2 : factorMultFac * pT2;
     xfModPrepData xfData2 = beam.xfModPrep(iSysNow, pdfScale2);
     double xPDFdaughterNew = (pdfMode == 0) ? max ( TINYPDF,
-      beam.xfISR(iSysNow, idDaughter, xDaughter, pdfScale2, xfData2) ) : 1.;
+      xfTrial(idDaughter, xDaughter, pdfScale2, xfData2) ) : 1.;
     double xPDFmotherNew = (pdfMode == 0) ?
-      beam.xfISR(iSysNow, idMother, xMother, pdfScale2, xfData2) : 1.;
+      xfTrial(idMother, xMother, pdfScale2, xfData2) : 1.;
     wt *= xPDFmotherNew / xPDFdaughterNew;
 
     // If doing uncertainty variations, postpone accept/reject to branch()
@@ -1532,6 +1567,8 @@ void SimpleSpaceShower::pT2nextQCD( double pT2begDip, double pT2endDip) {
     // Check that valence step does not cause problem.
     if (wt > 1. && pT2 > PT2MINWARN)
       loggerPtr->WARNING_MSG("weight above unity");
+    else if (wt > 1. && trialFactor > 1.)
+      loggerPtr->WARNING_MSG("weight above unity below warning scale");
 
   // Iterate until acceptable pT (or have fallen below pTmin).
   } while (wt < rndmPtr->flat()) ;
@@ -1570,7 +1607,29 @@ void SimpleSpaceShower::pT2nearThreshold( BeamParticle& beam,
   double logM2Lambda2  = (alphaSorder > 0) ? log( m2Massive / Lambda2 ) : 1.;
   pdfScale2 = (useFixedFacScale) ? fixedFacScale2
     : factorMultFac * m2Threshold;
-  double xPDFmotherOld = beam.xfISR(iSysNow, 21, xDaughter, pdfScale2);
+  // Use the same gluon floor in the denominator and the numerator of
+  // the forced g -> Q Qbar step. Leave the heavy thresholds unchanged.
+  const double lightMin2 = beam.isHadron() && pdfMode == 0
+    && !useFixedFacScale && (abs(idDaughter) == 4 || abs(idDaughter) == 5)
+    ? pow2(parm("SpaceShower:lightPDFScaleMin")) : 0.;
+  // Only the unweighted, single-system hadronic QCD search is covered.
+  // Keep one rejection envelope fixed over this entire threshold search.
+  const bool useThresholdFactor = pdfMode == 0 && iSysNow == 0
+    && dipEndNow->colType != 0 && dipEndNow->normalRecoil
+    && !doUncertaintiesNow && !canEnhanceET
+    && (abs(idDaughter) == 4 || abs(idDaughter) == 5)
+    && beamAPtr->isHadron() && beamBPtr->isHadron()
+    && beamAPtr->size() == 1 && beamBPtr->size() == 1;
+  const double thresholdFactor = useThresholdFactor
+    ? max(1., min(64., parm("SpaceShower:thresholdTrialFactor"))) : 1.;
+  const bool extended = thresholdFactor > 1.;
+  const int maxTries = extended ? int(ceil(10000. * thresholdFactor)) : 100;
+  double xPDFmotherOld = beam.xfISR(iSysNow, 21, xDaughter,
+    max(pdfScale2, lightMin2));
+  if (extended && !std::isfinite(xPDFmotherOld)) {
+    loggerPtr->ERROR_MSG("invalid threshold gluon density");
+    return;
+  }
   // Check that xPDF is not vanishing.
   if ( xPDFmotherOld < TINYPDF ) {
     loggerPtr->ERROR_MSG("xPDF = 0");
@@ -1599,8 +1658,9 @@ void SimpleSpaceShower::pT2nearThreshold( BeamParticle& beam,
     wt = 0.;
 
     // Check that not caught in infinite loop with impossible kinematics.
-    if (++loop > 100) {
-      loggerPtr->ERROR_MSG("stuck in loop");
+    if (++loop > maxTries) {
+      if (extended) loggerPtr->ERROR_MSG("threshold trial limit reached");
+      else loggerPtr->ERROR_MSG("stuck in loop");
       return;
     }
 
@@ -1646,8 +1706,21 @@ void SimpleSpaceShower::pT2nearThreshold( BeamParticle& beam,
 
       // Correction factor for gluon density.
       pdfScale2 = (useFixedFacScale) ? fixedFacScale2 : factorMultFac * pT2;
-      double xPDFmotherNew = beam.xfISR(iSysNow, 21, xMother, pdfScale2);
+      double xPDFmotherNew = beam.xfISR(iSysNow, 21, xMother,
+        max(pdfScale2, lightMin2));
       wt *= xPDFmotherNew / xPDFmotherOld;
+
+      // Flat z and log(pT2) proposals. A constant factor cancels in
+      // the normalized accepted distribution if it bounds the weight.
+      if (extended) {
+        wt /= thresholdFactor;
+        if (!std::isfinite(wt) || wt < 0.) {
+          loggerPtr->ERROR_MSG("invalid threshold trial weight");
+          return;
+        }
+        if (wt > 1.)
+          loggerPtr->WARNING_MSG("threshold weight above unity");
+      }
 
     }
 
@@ -3288,6 +3361,11 @@ bool SimpleSpaceShower::branch( Event& event) {
   // Redo choice of companion kind whenever new flavour.
   if (idMother != idDaughterNow) {
     pdfScale2 = (useFixedFacScale) ? fixedFacScale2 : factorMultFac * pT2;
+    // Keep the companion assignment at the same light PDF scale as
+    // the accepted QCD trial, including a forced gluon mother.
+    if (dipEndSel->colType != 0 && beamNow.isHadron() && pdfMode == 0
+      && !useFixedFacScale && isLightQCD(idMother))
+      pdfScale2 = max(pdfScale2, pow2(parm("SpaceShower:lightPDFScaleMin")));
     beamNow.xfISR( iSysSel, idMother, xNew, pdfScale2);
     beamNow.pickValSeaComp();
   }
